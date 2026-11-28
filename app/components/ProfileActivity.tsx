@@ -2,12 +2,14 @@
 
 import { useState } from 'react';
 import { Bookmark, Briefcase, GraduationCap } from 'lucide-react';
-import { applicantStatuses, applicantStatusesEnglish, type ApplicantStatus } from '../utils/recruitment';
+import { applicantStatuses, applicantStatusesEnglish, type ApplicantStatus, type InterviewSchedule } from '../utils/recruitment';
 import { useCatalog } from '../utils/useCatalog';
 import { useLanguage } from './Language';
+import { InterviewMeet } from './InterviewMeet';
 
 type Item = { id: number; title: string };
-type Application = { jobId: number; title: string; appliedDate: string; status: ApplicantStatus };
+type Application = InterviewSchedule & { jobId: number; title: string; appliedDate: string; status: ApplicantStatus };
+type ActivityRow = { id: string; title: string; detail: string; status: string; interview?: InterviewSchedule };
 type Enrollment = { workshopId: number; enrolledDate: string; status: keyof typeof enrollmentLabels };
 const enrollmentLabels = {
   enrolled: ['Terdaftar', 'Enrolled'],
@@ -39,12 +41,13 @@ export default function ProfileActivity() {
     const names = new Map(catalog.data?.items.map(item => [item.id, item.title]));
     return (catalog.data?.savedIds ?? []).map(id => ({ id: prefix + id, title: names.get(id) ?? fallback, detail, status: '' }));
   };
-  const lists = {
+  const lists: Record<typeof tabs[number]['id'], ActivityRow[]> = {
     jobs: (jobs.data?.activity ?? []).map(item => ({
       id: 'job-' + item.jobId,
       title: item.title || t('Lowongan kerja', 'Job listing'),
       detail: formatDate(item.appliedDate),
       status: t(applicantStatuses[item.status], applicantStatusesEnglish[item.status]),
+      interview: item,
     })),
     workshops: (workshops.data?.activity ?? []).map(item => ({
       id: 'workshop-' + item.workshopId,
@@ -81,13 +84,16 @@ export default function ProfileActivity() {
       failure[view] ? <p role="alert" className="mt-4 text-sm text-rose-800">{t('Aktivitas gagal dimuat. Buka ulang profil untuk mencoba lagi.', 'Could not load activity. Reopen your profile to try again.')}</p> :
       rows.length ? <>
         <ul className="mt-4 divide-y divide-indigo-50">
-          {rows.slice(0, limit).map(item => <li key={item.id} className="flex flex-wrap items-center gap-2 py-3 sm:flex-nowrap sm:gap-3">
-            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-800"><Icon aria-hidden="true" className="h-4 w-4" /></span>
-            <div className="min-w-0 flex-1 break-words">
-              <p className="text-sm font-bold text-slate-950">{item.title}</p>
-              {item.detail && <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>}
+          {rows.slice(0, limit).map(item => <li key={item.id} className="grid gap-2 py-3">
+            <div className="flex flex-wrap items-center gap-2 sm:flex-nowrap sm:gap-3">
+              <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-violet-50 text-violet-800"><Icon aria-hidden="true" className="h-4 w-4" /></span>
+              <div className="min-w-0 flex-1 break-words">
+                <p className="text-sm font-bold text-slate-950">{item.title}</p>
+                {item.detail && <p className="mt-0.5 text-xs text-slate-600">{item.detail}</p>}
+              </div>
+              {item.status && <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-900">{item.status}</span>}
             </div>
-            {item.status && <span className="rounded-full bg-indigo-50 px-2.5 py-1 text-xs font-semibold text-indigo-900">{item.status}</span>}
+            {item.interview && <InterviewMeet interviewAt={item.interview.interviewAt} interviewMeetUrl={item.interview.interviewMeetUrl} />}
           </li>)}
         </ul>
         {rows.length > limit && <button type="button" className={`mt-2 rounded-lg px-2 py-2 text-sm font-bold text-indigo-800 hover:bg-indigo-50 ${focusRing}`}

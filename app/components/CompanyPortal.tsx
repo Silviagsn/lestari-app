@@ -8,6 +8,8 @@ import CompanyJobForm, { companyCard, companyInput, companyPrimary, companySecon
 import ProfilePage from './ProfilePage';
 import RecruitmentSearch from './RecruitmentSearch';
 import SidebarAccount from './SidebarAccount';
+import { InterviewEditor } from './InterviewMeet';
+import { applicationDocumentUrl } from '../utils/applicationFiles';
 import { accessibilityOptions, applicantStatuses, applicantStatusesEnglish, jobTypes, listingStatuses, type ApplicantStatus, type CompanyApplicant, type CompanyJob, type ListingStatus, type RecruitmentData } from '../utils/recruitment';
 
 const companyNavigation = (t: (id: string, en: string) => string) => [
@@ -119,8 +121,9 @@ function Listings({ jobs, openEditor, openApplicants, closeJob, deleteJob, busy 
   ) : <p className="py-5 text-sm text-slate-600">{t("Belum ada lowongan di tampilan ini.", "There are no jobs in this view yet.")}</p>;
 }
 
-function ApplicantCard({ applicant, jobTitle, busy, update, highlighted }: {
+function ApplicantCard({ applicant, jobTitle, busy, update, schedule, highlighted }: {
   applicant: CompanyApplicant; jobTitle: string; busy: boolean; update: (status: ApplicantStatus) => void;
+  schedule: (localTime: string, meetUrl: string) => void;
   highlighted?: { jobId: number; applicantId: number };
 }) {
   const { t } = useLanguage();
@@ -149,6 +152,14 @@ function ApplicantCard({ applicant, jobTitle, busy, update, highlighted }: {
           {applicant.availabilityDate && <div><dt className="font-bold">{t("Bisa mulai", "Available from")}</dt><dd>{compactDate(applicant.availabilityDate)}</dd></div>}
           {applicant.salaryExpectation && <div><dt className="font-bold">{t("Ekspektasi gaji", "Salary expectations")}</dt><dd className="break-words">{applicant.salaryExpectation}</dd></div>}
           {applicant.coverLetter && <div className="sm:col-span-2"><dt className="font-bold">{t("Surat lamaran", "Cover letter")}</dt><dd className="mt-1 whitespace-pre-wrap [overflow-wrap:anywhere]">{applicant.coverLetter}</dd></div>}
+          {applicant.cvFileName && <div>
+            <dt className="font-bold">CV</dt>
+            <dd><a className="break-all text-indigo-800 underline" href={applicationDocumentUrl(applicant.jobId, 'cv', applicant.applicantId)}>{applicant.cvFileName}</a></dd>
+          </div>}
+          {applicant.coverLetterFileName && <div>
+            <dt className="font-bold">{t('Surat lamaran', 'Cover letter')}</dt>
+            <dd><a className="break-all text-indigo-800 underline" href={applicationDocumentUrl(applicant.jobId, 'coverLetter', applicant.applicantId)}>{applicant.coverLetterFileName}</a></dd>
+          </div>}
         </dl>
         <label className="grid max-w-xs gap-1.5 text-sm font-bold text-slate-900">
           {t("Status lamaran", "Application status")}
@@ -156,6 +167,8 @@ function ApplicantCard({ applicant, jobTitle, busy, update, highlighted }: {
             {(Object.keys(applicantStatuses) as ApplicantStatus[]).map(status => <option key={status} value={status}>{t(applicantStatuses[status], applicantStatusesEnglish[status])}</option>)}
           </select>
         </label>
+        <InterviewEditor key={`${applicant.interviewAt}-${applicant.interviewMeetUrl}`} busy={busy} save={schedule}
+          interviewAt={applicant.interviewAt} interviewMeetUrl={applicant.interviewMeetUrl} />
       </div>
     </details>
   );
@@ -453,7 +466,10 @@ export default function CompanyPortal({ logout, authError }: { logout: () => voi
                 {applicants.length ? applicants.map(applicant => <ApplicantCard key={`${applicant.jobId}-${applicant.applicantId}`}
                   applicant={applicant} jobTitle={applicantJobs.get(applicant.jobId) ?? ''}
                   highlighted={focusedApplicant?.jobId === applicant.jobId && focusedApplicant?.applicantId === applicant.applicantId ? focusedApplicant : undefined}
-                  busy={busy} update={status => void mutate({ action: 'applicant-status', jobId: applicant.jobId, applicantId: applicant.applicantId, status }, t("Status lamaran diperbarui.", "Application status updated."))} />
+                  busy={busy} update={status => void mutate({ action: 'applicant-status', jobId: applicant.jobId, applicantId: applicant.applicantId, status }, t("Status lamaran diperbarui.", "Application status updated."))}
+                  schedule={(localTime, meetUrl) => void mutate({
+                    action: 'schedule-interview', jobId: applicant.jobId, applicantId: applicant.applicantId, localTime, meetUrl,
+                  }, t('Jadwal wawancara tersimpan dan tampil di lamaran kandidat.', 'Interview schedule saved and visible on the candidate’s application.'))} />
                 ) : <p className={`${companyCard} text-sm text-slate-600`}>{t("Belum ada lamaran untuk lowongan yang dipilih.", "There are no applications for the selected job.")}</p>}
               </section>
             )}

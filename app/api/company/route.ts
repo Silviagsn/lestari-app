@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDatabase, getSessionUser, sessionCookie } from '../../../database/store.mjs';
 import { applicantStatuses, jobTextItems, readJobDraft } from '../../utils/recruitment';
+import { googleMeetUrl, parseInterviewTime } from '../../utils/interviews';
 
 export const dynamic = 'force-dynamic';
 export const runtime = 'nodejs';
@@ -27,8 +28,10 @@ export async function GET(request: NextRequest) {
     db.query(`
       SELECT a.job_id AS "jobId", j.details->>'title' AS "jobTitle", a.user_id AS "applicantId", a.name, a.email, a.phone,
              a.cover_letter AS "coverLetter", a.communication_preference AS "communicationPreference",
+             a.cv_file_name AS "cvFileName", a.cover_letter_file_name AS "coverLetterFileName",
              a.availability_date::text AS "availabilityDate", a.salary_expectation AS "salaryExpectation",
-             a.status, a.applied_at AS "appliedAt"
+             a.status, a.applied_at AS "appliedAt",
+             a.interview_at AS "interviewAt", a.interview_meet_url AS "interviewMeetUrl"
       FROM applications a JOIN jobs j ON j.id = a.job_id
       WHERE j.company_user_id = $1 ORDER BY a.applied_at DESC
     `, [user.id]),
@@ -50,9 +53,24 @@ export async function POST(request: NextRequest) {
   if (data?.action === 'applicant-status' && validId(data.jobId) && validId(data.applicantId) &&
       typeof data.status === 'string' && Object.hasOwn(applicantStatuses, data.status)) {
     const result = await db.query(`
-      UPDATE applications a SET status = $1, updated_at = now()
+      UPDATE applications a SET status = $1, updated_at = now(),
+        interview_at = CASE WHEN $1 = 'interview' THEN a.interview_at END,
+        interview_meet_url = CASE WHEN $1 = 'interview' THEN a.interview_meet_url END
       FROM jobs j WHERE a.job_id = j.id AND j.company_user_id = $2 AND a.job_id = $3 AND a.user_id = $4
     `, [data.status, user.id, data.jobId, data.applicantId]);
+    return result.rowCount ? NextResponse.json({ ok: true }, { headers }) : error('Lamaran tidak ditemukan.', 404);
+  }
+
+  if (data?.action === 'schedule-interview' && validId(data.jobId) && validId(data.applicantId)) {
+    const url = googleMeetUrl(data.meetUrl);
+    const time = parseInterviewTime(data.localTime);
+    if (!url || !time) return error('Masukkan tautan Google Meet dan jadwal wawancara yang akan datang (WIB).', 400);
+    const result = await db.query(`
+      UPDATE applications a SET status = 'interview', updated_at = now(),
+        interview_at = $1, interview_meet_url = $2
+      FROM jobs j WHERE a.job_id = j.id AND j.company_user_id = $3
+        AND a.job_id = $4 AND a.user_id = $5
+    `, [time, url, user.id, data.jobId, data.applicantId]);
     return result.rowCount ? NextResponse.json({ ok: true }, { headers }) : error('Lamaran tidak ditemukan.', 404);
   }
 

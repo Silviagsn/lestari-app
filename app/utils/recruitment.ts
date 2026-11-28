@@ -1,3 +1,5 @@
+import type { ApplicationDocumentNames } from './applicationFiles';
+
 export const jobTypes = { 'Full-time': 'Penuh waktu', 'Part-time': 'Paruh waktu', Contract: 'Kontrak', Freelance: 'Lepas', Internship: 'Magang' };
 export const jobCategories = { Design: 'Desain', Technology: 'Teknologi', Hospitality: 'Hospitalitas', Culinary: 'Kuliner', Retail: 'Ritel', Logistics: 'Logistik', Education: 'Pendidikan', Healthcare: 'Kesehatan', Communication: 'Komunikasi', Other: 'Lainnya' };
 export const workArrangements = ['Di kantor', 'Hibrida', 'Remote'];
@@ -13,6 +15,7 @@ export const jobDetailLabels = {
 } as const;
 export const applicantStatuses = { applied: 'Baru', reviewing: 'Ditinjau', interview: 'Wawancara', offer: 'Ditawari', rejected: 'Tidak lolos' };
 export type ApplicantStatus = keyof typeof applicantStatuses;
+export type InterviewSchedule = { interviewAt: string | null; interviewMeetUrl: string | null };
 export const applicantStatusesEnglish: Record<ApplicantStatus, string> = {
   applied: 'New', reviewing: 'Under review', interview: 'Interview', offer: 'Offered', rejected: 'Rejected',
 };
@@ -34,7 +37,7 @@ export const emptyJob: JobDraft = {
 };
 
 export type CompanyJob = JobDraft & { id: number; status: ListingStatus; applicants: number; createdAt: string; expired: boolean };
-export type CompanyApplicant = {
+export type CompanyApplicant = InterviewSchedule & ApplicationDocumentNames & {
   jobId: number; jobTitle?: string; applicantId: number; name: string; email: string; phone: string;
   coverLetter: string; communicationPreference: string; availabilityDate: string | null;
   salaryExpectation: string; status: ApplicantStatus; appliedAt: string;

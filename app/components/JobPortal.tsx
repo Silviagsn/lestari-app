@@ -3,7 +3,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCatalog } from '../utils/useCatalog';
-import { applicantStatuses, jobDetailLabels, type ApplicantStatus } from '../utils/recruitment';
+import { applicationDocumentUrl, applicationFileMaxBytes, isPdfFile, type ApplicationDocumentNames, type ApplicationFiles } from '../utils/applicationFiles';
+import { applicantStatuses, jobDetailLabels, type ApplicantStatus, type InterviewSchedule } from '../utils/recruitment';
+import { InterviewMeet } from './InterviewMeet';
 import { 
   Search, 
   MapPin, 
@@ -36,6 +38,8 @@ import {
   ChevronDown,
   X,
   Download,
+  FileText,
+  Upload,
   ArrowRight,
   ExternalLink,
   Target,
@@ -99,7 +103,7 @@ function JobStreetLink({ url }: { url?: string }) {
   </a>;
 }
 
-interface ApplicationStatus {
+interface ApplicationStatus extends InterviewSchedule, ApplicationDocumentNames {
   jobId: number;
   title: string;
   status: ApplicantStatus;
@@ -282,9 +286,9 @@ export default function JobPortalPage({ userAssessment, guest = false }: JobPort
     setShowContactModal(true);
   };
 
-  const submitApplication = async (application: Record<string, string>) => {
+  const submitApplication = async (application: Record<string, string>, files: ApplicationFiles) => {
     if (currentApplicationJob &&
-        await mutate({ action: 'apply', id: currentApplicationJob.id, application })) {
+        await mutate({ action: 'apply', id: currentApplicationJob.id, application, files })) {
       setShowApplicationModal(false);
       setCurrentApplicationJob(null);
     }
@@ -379,12 +383,21 @@ Application Date: ${new Date().toLocaleDateString()}`;
           </div>
 
           {applications.length > 0 && (
-            <details className="mb-6 rounded-2xl border border-indigo-100 bg-white p-4 shadow-sm">
-              <summary className="cursor-pointer font-bold text-indigo-900">Riwayat lamaran ({applications.length})</summary>
+            <details open={applications.some(application => application.interviewMeetUrl != null)} className="mb-6 rounded-2xl border border-indigo-100 bg-white p-4 shadow-sm">
+              <summary className="cursor-pointer font-bold text-indigo-900">{t('Riwayat lamaran', 'Application history')} ({applications.length})</summary>
               <ul className="mt-3 divide-y divide-indigo-100">
-                {applications.map(application => <li key={application.jobId} className="flex flex-wrap items-center justify-between gap-2 py-2 text-sm">
-                  <span className="break-words font-semibold text-slate-800 [overflow-wrap:anywhere]">{application.title}</span>
-                  <span className="rounded-full bg-indigo-50 px-3 py-1 font-semibold text-indigo-900">{application.status === 'applied' ? 'Terkirim' : applicantStatuses[application.status]}</span>
+                {applications.map(application => <li key={application.jobId} className="grid gap-2 py-2 text-sm">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="break-words font-semibold text-slate-800 [overflow-wrap:anywhere]">{application.title}</span>
+                    <span className="rounded-full bg-indigo-50 px-3 py-1 font-semibold text-indigo-900">{application.status === 'applied' ? 'Terkirim' : applicantStatuses[application.status]}</span>
+                  </div>
+                  <InterviewMeet interviewAt={application.interviewAt} interviewMeetUrl={application.interviewMeetUrl} />
+                  {(application.cvFileName || application.coverLetterFileName) && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1">
+                      {application.cvFileName && <a className="text-indigo-800 underline" href={applicationDocumentUrl(application.jobId, 'cv')}>{t('Unduh CV', 'Download CV')}</a>}
+                      {application.coverLetterFileName && <a className="text-indigo-800 underline" href={applicationDocumentUrl(application.jobId, 'coverLetter')}>{t('Unduh surat lamaran', 'Download cover letter')}</a>}
+                    </div>
+                  )}
                 </li>)}
               </ul>
             </details>
@@ -944,28 +957,42 @@ Application Date: ${new Date().toLocaleDateString()}`;
 function ApplicationModal({ job, onClose, onSubmit, pending, error }: {
   job: Job;
   onClose: () => void;
-  onSubmit: (application: Record<string, string>) => void;
+  onSubmit: (application: Record<string, string>, files: ApplicationFiles) => void;
   pending: boolean;
   error: string;
 }) {
   const { t } = useLanguage();
   const [currentStep, setCurrentStep] = useState(0);
+  const [files, setFiles] = useState<ApplicationFiles>({});
+  const [fileErrors, setFileErrors] = useState<Partial<Record<keyof ApplicationFiles, string>>>({});
   const [applicationData, setApplicationData] = useState({
     name: '',
     email: '',
     phone: '',
-    coverLetter: '',
     communicationPreference: 'email',
     availabilityDate: '',
     salaryExpectation: ''
   });
 
   const steps = [
-    'Personal Information',
-    'Documents',
-    'Preferences',
-    'Review & Submit'
+    t('Informasi pribadi', 'Personal Information'),
+    t('Dokumen', 'Documents'),
+    t('Preferensi', 'Preferences'),
+    t('Tinjau dan kirim', 'Review & Submit'),
   ];
+  const documentFields = [
+    { key: 'cv', label: 'CV', required: true },
+    { key: 'coverLetter', label: t('Surat lamaran', 'Cover letter'), required: false },
+  ] as const;
+
+  function selectDocument(key: keyof ApplicationFiles, file: File) {
+    if (!isPdfFile(file) || file.size < 5 || file.size > applicationFileMaxBytes) {
+      setFileErrors(previous => ({ ...previous, [key]: t('Pilih file PDF yang valid, maksimal 5 MB.', 'Choose a valid PDF up to 5 MB.') }));
+      return;
+    }
+    setFiles(previous => ({ ...previous, [key]: file }));
+    setFileErrors(previous => ({ ...previous, [key]: undefined }));
+  }
 
   return (
     <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center p-4 z-50 backdrop-blur-sm">
@@ -1035,20 +1062,55 @@ function ApplicationModal({ job, onClose, onSubmit, pending, error }: {
 
           {currentStep === 1 && (
             <div className="space-y-4">
-              <h3 className="text-lg font-semibold mb-4">{t("Dokumen", "Documents")}</h3>
               <div>
-                  <p className="text-sm text-gray-600">Unggah CV belum tersedia.</p>
+                <h3 className="text-lg font-semibold text-slate-900">{t('Dokumen lamaran', 'Application documents')}</h3>
+                <p id="application-file-rules" className="mt-1 text-sm text-slate-600">{t('Format PDF, maksimal 5 MB per file.', 'PDF only, up to 5 MB per file.')}</p>
               </div>
-              <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">{t("Surat lamaran", "Cover Letter")}</label>
-                <textarea
-                  value={applicationData.coverLetter}
-                  onChange={(e) => setApplicationData({...applicationData, coverLetter: e.target.value})}
-                  rows={6}
-                  className="w-full px-4 py-3 text-gray-500  bg-white  border border-gray-300 rounded-xl focus:ring-2 focus:ring-indigo-500 shadow-md"
-                  placeholder="Tell us why you're interested in this position..."
-                />
-              </div>
+              {documentFields.map(({ key, label, required }) => {
+                const file = files[key];
+                const inputId = `application-file-${key}`;
+                return (
+                  <div key={key} className="rounded-2xl border border-indigo-200 bg-indigo-50/60 p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-white text-indigo-700">
+                          <FileText aria-hidden="true" className="h-5 w-5" />
+                        </span>
+                        <div className="min-w-0">
+                          <p className="text-sm font-semibold text-slate-900">{label} <span className="font-normal text-slate-600">· {required ? t('Wajib', 'Required') : t('Opsional', 'Optional')}</span></p>
+                          {file && <p role="status" className="mt-0.5 break-all text-sm text-indigo-800">{file.name}</p>}
+                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <input
+                          id={inputId}
+                          type="file"
+                          accept=".pdf,application/pdf"
+                          aria-required={required}
+                          aria-describedby={fileErrors[key] ? `application-file-rules ${inputId}-error` : 'application-file-rules'}
+                          aria-invalid={Boolean(fileErrors[key])}
+                          className="peer sr-only"
+                          onChange={event => {
+                            const selected = event.currentTarget.files?.[0];
+                            if (selected) selectDocument(key, selected);
+                            event.currentTarget.value = '';
+                          }}
+                        />
+                        <label htmlFor={inputId} className="inline-flex cursor-pointer items-center gap-2 rounded-xl border border-indigo-200 bg-white px-3 py-2 text-sm font-semibold text-indigo-800 hover:bg-indigo-100 peer-focus-visible:ring-2 peer-focus-visible:ring-indigo-600 peer-focus-visible:ring-offset-2">
+                          <Upload aria-hidden="true" className="h-4 w-4" />
+                          {file ? t('Ganti file', 'Replace file') : t('Pilih file', 'Choose file')}
+                          <span className="sr-only"> {label}</span>
+                        </label>
+                        {(file || fileErrors[key]) && <button type="button" className="rounded-lg px-2 py-2 text-sm font-medium text-slate-600 hover:bg-indigo-100" aria-label={`${t('Hapus file', 'Remove file')} ${label}`} onClick={() => {
+                          setFiles(previous => ({ ...previous, [key]: undefined }));
+                          setFileErrors(previous => ({ ...previous, [key]: undefined }));
+                        }}>{t('Hapus', 'Remove')}</button>}
+                      </div>
+                    </div>
+                    {fileErrors[key] && <p id={`${inputId}-error`} role="alert" className="mt-2 text-sm text-red-700">{fileErrors[key]}</p>}
+                  </div>
+                );
+              })}
             </div>
           )}
 
@@ -1106,6 +1168,12 @@ function ApplicationModal({ job, onClose, onSubmit, pending, error }: {
                   <h4 className="font-medium text-gray-900">{t("Preferensi komunikasi", "Communication Preference")}</h4>
                   <p className="text-gray-600">{applicationData.communicationPreference}</p>
                 </div>
+                <div>
+                  <h4 className="font-medium text-gray-900">{t('Dokumen', 'Documents')}</h4>
+                  <ul className="mt-1 space-y-1 text-sm text-slate-700">
+                    {documentFields.map(({ key, label }) => files[key] && <li key={key}>{label} · {files[key]?.name}</li>)}
+                  </ul>
+                </div>
               </div>
               <div className="bg-green-50 border-2 border-green-200 rounded-xl p-4 shadow-lg">
                 <div className="flex items-center space-x-2">
@@ -1137,13 +1205,14 @@ function ApplicationModal({ job, onClose, onSubmit, pending, error }: {
             {currentStep < steps.length - 1 ? (
               <button
                 onClick={() => setCurrentStep(currentStep + 1)}
-                className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-6 py-3 rounded-xl font-medium hover:from-indigo-700 hover:to-purple-700 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105"
+                disabled={currentStep === 1 && (!files.cv || Boolean(fileErrors.cv || fileErrors.coverLetter))}
+                className="bg-gradient-to-r from-indigo-600 to-purple-600 text-white px-6 py-3 rounded-xl font-medium hover:from-indigo-700 hover:to-purple-700 transition-all duration-300 shadow-lg hover:shadow-xl transform hover:scale-105 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:scale-100"
               >
                 {t("Lanjut", "Next Step")}
               </button>
             ) : (
               <button
-                onClick={() => onSubmit(applicationData)}
+                onClick={() => onSubmit(applicationData, files)}
                 disabled={pending}
                 className="bg-gradient-to-r from-green-600 to-blue-600 text-white px-8 py-3 rounded-xl font-semibold hover:from-green-700 hover:to-blue-700 transition-all duration-300 shadow-xl hover:shadow-2xl transform hover:scale-105"
               >

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import type { ApplicationFiles } from './applicationFiles';
 
 type CatalogData<Item, Activity> = {
   items: Item[];
@@ -9,7 +10,7 @@ type CatalogData<Item, Activity> = {
 type CatalogAction =
   | { action: 'save'; id: number; saved: boolean }
   | { action: 'enroll'; id: number }
-  | { action: 'apply'; id: number; application: Record<string, string> };
+  | { action: 'apply'; id: number; application: Record<string, string>; files: ApplicationFiles };
 
 export function useCatalog<Item, Activity>(
   catalog: 'jobs' | 'workshops',
@@ -49,11 +50,19 @@ export function useCatalog<Item, Activity>(
     setPending(true);
     setError('');
     try {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(action),
-      });
+      const options: RequestInit = { method: 'POST' };
+      if (action.action === 'apply') {
+        const form = new FormData();
+        form.set('id', String(action.id));
+        form.set('application', JSON.stringify(action.application));
+        if (action.files.cv) form.set('cv', action.files.cv);
+        if (action.files.coverLetter) form.set('coverLetter', action.files.coverLetter);
+        options.body = form;
+      } else {
+        options.headers = { 'Content-Type': 'application/json' };
+        options.body = JSON.stringify(action);
+      }
+      const response = await fetch(endpoint, options);
       if (response.status >= 500) throw new Error('Data gagal disimpan. Silakan coba lagi.');
       const payload = await response.json();
       if (!response.ok) throw new Error(payload.error);
